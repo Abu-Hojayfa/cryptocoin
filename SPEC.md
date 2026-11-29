@@ -139,6 +139,16 @@ Bottom tabs (all real — no "Coming Soon" tabs, that was v1's worst sin):
 - 60 fps target on a mid-range Android phone with 500+ candles visible
 - Indicators (v2 set): EMA 20/50/200, SMA, VWAP, RSI, MACD, Bollinger Bands,
   ATR. Computed locally from bars, unit-tested against known fixtures.
+- **Chart settings panel, modelled on TradingView's** (Settings → Symbol /
+  Status line / Scales and lines / Canvas / Trading / Alerts / Events):
+  under Symbol → Candles, **body, border and wick each get their own
+  up and down colour**, with show/hide toggles per part and a
+  "color bars based on previous close" toggle; plus price **Precision**
+  and chart **Timezone** settings. Colours default from the active theme
+  (body = ramp 500, border/wick = ramp 600); any user override is
+  persisted and wins over the theme. The panel's **Template** menu is
+  our theme preset list (§10). Implemented in `src/theme/shades.ts`
+  as `CandleColors` / `ChartAppearance`.
 
 ### Drawing tools
 
