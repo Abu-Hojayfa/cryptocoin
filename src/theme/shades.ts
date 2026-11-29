@@ -22,8 +22,38 @@ export interface ThemeTokens {
   up: string; down: string; warning: string;
   // chart
   chartBg: string; grid: string; crosshair: string;
-  candleUp: string; candleDown: string; volumeUp: string; volumeDown: string;
+  candleUp: CandleColors; candleDown: CandleColors;
+  volumeUp: string; volumeDown: string;
   equityLine: string;
+}
+
+/**
+ * Candle colours are three independent parts per direction — body, border
+ * and wick — exactly like TradingView's Settings → Symbol → Candles panel.
+ * A theme sets all three; the user can override any one of them in the
+ * chart settings, and the override wins over the theme.
+ */
+export interface CandleColors {
+  body: string;
+  border: string;
+  wick: string;
+}
+
+export interface ChartAppearance {
+  candles: {
+    up: CandleColors;
+    down: CandleColors;
+    showBody: boolean;
+    showBorders: boolean;
+    showWick: boolean;
+    /** Colour each bar by comparing its close to the previous close,
+     *  instead of its own open — TradingView's toggle of the same name. */
+    colorBarsBasedOnPreviousClose: boolean;
+  };
+  /** 'default' = per-symbol precision from the data layer (SPEC.md §13). */
+  precision: 'default' | 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  /** Chart clock, e.g. 'America/New_York', 'Asia/Dhaka', 'UTC'. */
+  timezone: string;
 }
 
 const STEPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const;
@@ -75,6 +105,18 @@ export interface ThemePreset {
   seed: string;   // brand seed
   upSeed: string; // candle / positive seed
   downSeed: string;
+  /** Optional per-part candle overrides. Anything left out is derived
+   *  from the up/down ramps: body = 500, border = 600, wick = 600. */
+  candleUp?: Partial<CandleColors>;
+  candleDown?: Partial<CandleColors>;
+}
+
+function candleColors(ramp: ShadeRamp, override?: Partial<CandleColors>): CandleColors {
+  return {
+    body: override?.body ?? ramp[500],
+    border: override?.border ?? ramp[600],
+    wick: override?.wick ?? ramp[600],
+  };
 }
 
 export const THEME_PRESETS: ThemePreset[] = [
@@ -115,8 +157,8 @@ export function buildTheme(preset: ThemePreset): ThemeTokens {
     chartBg:       dark ? n(8)  : n(99),
     grid:          dark ? n(16, 0.6) : n(88, 0.8),
     crosshair:     dark ? n(55, 0.8) : n(45, 0.8),
-    candleUp:      up[500],
-    candleDown:    down[500],
+    candleUp:      candleColors(up, preset.candleUp),
+    candleDown:    candleColors(down, preset.candleDown),
     volumeUp:      hsl(hexToHsl(preset.upSeed).h, 70, 50, 0.45),
     volumeDown:    hsl(hexToHsl(preset.downSeed).h, 70, 50, 0.45),
     equityLine:    brand[400],
@@ -125,3 +167,23 @@ export function buildTheme(preset: ThemePreset): ThemeTokens {
 
 export const THEMES: ThemeTokens[] = THEME_PRESETS.map(buildTheme);
 export const DEFAULT_THEME = THEMES[0]; // Governor Purple — v1's identity, kept
+
+/**
+ * Default chart appearance for a theme — the starting state of the
+ * Settings → Symbol panel (Candles / Precision / Timezone).
+ * User edits to this object are persisted per device and override the theme.
+ */
+export function defaultChartAppearance(theme: ThemeTokens, timezone = 'Asia/Dhaka'): ChartAppearance {
+  return {
+    candles: {
+      up: theme.candleUp,
+      down: theme.candleDown,
+      showBody: true,
+      showBorders: true,
+      showWick: true,
+      colorBarsBasedOnPreviousClose: false,
+    },
+    precision: 'default',
+    timezone,
+  };
+}
