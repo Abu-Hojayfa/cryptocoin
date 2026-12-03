@@ -92,7 +92,7 @@ export function buildRamp(seedHex: string): ShadeRamp {
   const { h, s } = hexToHsl(seedHex);
   const ramp = {} as ShadeRamp;
   for (const step of STEPS) {
-    const l = LIGHTNESS[step];
+    const l = LIGHTNESS[step] ?? 52;
     const sat = step <= 100 ? s * 0.55 : step >= 900 ? s * 0.8 : s;
     ramp[step] = hsl(h, Math.min(sat, 100), l);
   }
