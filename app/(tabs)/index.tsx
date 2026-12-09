@@ -8,6 +8,7 @@ import { useProviders } from '../../src/data/useProviders';
 import { listSymbols, searchCatalogue } from '../../src/core/symbols';
 import type { AssetClass, SymbolInfo } from '../../src/core/types';
 import { useStore, useTheme } from '../../src/store/useStore';
+import { fireLocalNotification } from '../../src/ui/notify';
 import { Card, Chip, fmtPrice, inputStyle, Label, Screen, Sub, Title } from '../../src/ui/common';
 
 const CLASSES: { id: AssetClass | 'watch'; label: string }[] = [
@@ -46,10 +47,28 @@ export default function MarketsScreen() {
       queryKey: ['quote', s.id, settings.alpacaKeyId ? 'a' : '', settings.twelveDataKey ? 't' : ''],
       queryFn: () => providers.byAssetClass[s.assetClass].getQuote(s.id),
       staleTime: 20_000,
+      refetchInterval: 30_000,
       retry: 0,
     })),
   });
   const quoteById = new Map(quotable.map((s, i) => [s.id, quotes[i]]));
+
+  // Price-alert watcher for quoted symbols (the Chart screen watches the
+  // charted symbol's bars). Uses getState so quote refetches don't need
+  // store subscriptions here.
+  const quoteSig = quotable.map((s, i) => `${s.id}:${quotes[i]?.data?.price ?? ''}`).join('|');
+  React.useEffect(() => {
+    const { checkAlerts } = useStore.getState();
+    quotable.forEach((s, i) => {
+      const price = quotes[i]?.data?.price;
+      if (price === undefined) return;
+      for (const a of checkAlerts(s.id, price)) {
+        void fireLocalNotification(`Price alert — ${s.display}`, `${s.display} crossed ${a.condition} ${a.price} (now ${price}).`);
+      }
+    });
+    // quoteSig captures the quote values; quotable/quotes are its inputs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quoteSig]);
 
   return (
     <Screen>

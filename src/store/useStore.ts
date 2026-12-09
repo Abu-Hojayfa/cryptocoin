@@ -36,6 +36,15 @@ export interface Drawing {
   createdAt: number;
 }
 
+export interface PriceAlert {
+  id: string;
+  symbol: SymbolId;
+  condition: 'above' | 'below';
+  price: number;
+  createdAt: number;
+  triggeredAt?: number;
+}
+
 export interface Settings {
   dailyLossLimitPct: number; // 0 = disabled
   autoScreenshotOnClose: boolean;
@@ -60,6 +69,7 @@ interface AppState {
   drawings: Drawing[];
   drawingsPast: Drawing[][];
   drawingsFuture: Drawing[][];
+  alerts: PriceAlert[];
   pendingShots: Record<string, string>; // positionId -> screenshot uri taken at entry
   settings: Settings;
 
@@ -74,6 +84,10 @@ interface AppState {
   clearDrawings: (symbol: SymbolId) => void;
   undoDrawing: () => void;
   redoDrawing: () => void;
+  addAlert: (a: Omit<PriceAlert, 'id' | 'createdAt'>) => void;
+  removeAlert: (id: string) => void;
+  /** Mark alerts hit by `price` as triggered; returns the newly triggered. */
+  checkAlerts: (symbol: SymbolId, price: number) => PriceAlert[];
   setPendingShot: (positionId: string, uri: string) => void;
 
   openTrade: (args: {
@@ -139,6 +153,7 @@ export const useStore = create<AppState>()(
       drawings: [],
       drawingsPast: [],
       drawingsFuture: [],
+      alerts: [],
       pendingShots: {},
       settings: {
         dailyLossLimitPct: 2,
@@ -197,6 +212,24 @@ export const useStore = create<AppState>()(
             drawingsFuture: st.drawingsFuture.slice(1),
           };
         }),
+      addAlert: (a) =>
+        set((st) => ({
+          alerts: [...st.alerts, { ...a, id: `al-${Date.now()}-${Math.floor(Math.random() * 1e4)}`, createdAt: Date.now() }],
+        })),
+      removeAlert: (id) => set((st) => ({ alerts: st.alerts.filter((a) => a.id !== id) })),
+      checkAlerts: (symbol, price) => {
+        const st = get();
+        const hit = st.alerts.filter(
+          (a) => a.symbol === symbol && !a.triggeredAt &&
+            ((a.condition === 'above' && price >= a.price) || (a.condition === 'below' && price <= a.price)),
+        );
+        if (hit.length > 0) {
+          const now = Date.now();
+          set({ alerts: st.alerts.map((a) => (hit.some((h) => h.id === a.id) ? { ...a, triggeredAt: now } : a)) });
+        }
+        return hit;
+      },
+
       setPendingShot: (positionId, uri) =>
         set((st) => ({ pendingShots: { ...st.pendingShots, [positionId]: uri } })),
 
@@ -304,6 +337,7 @@ export const useStore = create<AppState>()(
         positions: st.positions,
         journal: st.journal,
         drawings: st.drawings,
+        alerts: st.alerts,
         pendingShots: st.pendingShots,
         settings: st.settings,
       }),

@@ -507,3 +507,82 @@ export function rsiMeanReversionStrategy(
     return null;
   };
 }
+
+export interface RangeBreakoutParams {
+  /** Bars in the entry channel (Donchian lookback). Default 20. */
+  lookback?: number;
+  /** Bars in the exit channel. Default 10. */
+  exitLookback?: number;
+  allowShort?: boolean;
+  /** Fixed distances (price units) from the entry close for SL / TP. */
+  stopDistance?: number;
+  takeProfitDistance?: number;
+  /** Percentage distances from the entry close (preferred over fixed). */
+  stopPct?: number;
+  takeProfitPct?: number;
+}
+
+/**
+ * Donchian range-breakout strategy.
+ *
+ * NO LOOKAHEAD, by construction: on the current bar `i` (the last bar
+ * of the slice the engine hands the callback), both channels are
+ * computed over bars BEFORE the current bar only — the entry channel
+ * over `bars[i - lookback .. i - 1]` and the exit channel over
+ * `bars[i - exitLookback .. i - 1]`. The current bar contributes only
+ * its CLOSE, which is compared against those prior-bar extremes; its
+ * own high/low never enter the channel it is tested against, so a bar
+ * cannot break out of a range that includes itself.
+ *
+ * Rules: flat and close above the entry channel's highest high ->
+ * long (mirrored for shorts when `allowShort`); in a long and close
+ * below the exit channel's lowest low -> exit (mirrored for shorts).
+ * SL/TP levels, when configured, come from `entryLevels` — derived
+ * from the entry close, like the other starter strategies.
+ */
+export function rangeBreakoutStrategy(
+  params: RangeBreakoutParams = {},
+): StrategyCallback {
+  const lookback = params.lookback ?? 20;
+  const exitLookback = params.exitLookback ?? 10;
+  const allowShort = params.allowShort ?? false;
+
+  /** Highest high / lowest low over bars[i - n .. i - 1] — strictly
+   *  before the current bar `i`. Caller guarantees bars.length >= n + 1. */
+  const channel = (bars: readonly Bar[], i: number, n: number): { hh: number; ll: number } => {
+    let hh = -Infinity;
+    let ll = Infinity;
+    for (let j = i - n; j < i; j += 1) {
+      const b = bars[j];
+      if (b === undefined) continue;
+      if (b.h > hh) hh = b.h;
+      if (b.l < ll) ll = b.l;
+    }
+    return { hh, ll };
+  };
+
+  return ({ bars, position }) => {
+    const i = bars.length - 1;
+    const current = bars[i];
+    if (current === undefined) return null;
+    const close = current.c;
+
+    if (position !== null) {
+      if (bars.length < exitLookback + 1) return null;
+      const { hh, ll } = channel(bars, i, exitLookback);
+      if (position.side === 'long' && close < ll) return { exit: true };
+      if (position.side === 'short' && close > hh) return { exit: true };
+      return null;
+    }
+
+    if (bars.length < lookback + 1) return null;
+    const { hh, ll } = channel(bars, i, lookback);
+    if (close > hh) {
+      return { enter: { side: 'long', ...entryLevels('long', close, params) } };
+    }
+    if (allowShort && close < ll) {
+      return { enter: { side: 'short', ...entryLevels('short', close, params) } };
+    }
+    return null;
+  };
+}
