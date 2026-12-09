@@ -66,12 +66,28 @@ npx expo export --platform android   # bundle check
 - `src/theme/` — the shade theme system (`shades.ts`)
 - `src/store/` — zustand store, persisted on-device
 
+## Phase 2 additions
+
+- **Skia chart renderer** (`src/chart/SkiaChart.tsx`): candles/volume/EMA/
+  Bollinger/VWAP on a hardware-accelerated canvas, crosshair with OHLC
+  readout, all six drawing types (trend, H-line, zone, fib retracement,
+  position tool with SL/TP zones, text markers).
+- **Viewport**: drag to scroll history, zoom, back-to-live; drawings stay
+  anchored to time + price across gaps and timeframe switches.
+- **Full toolset**: magnet snapping to candle O/H/L/C, undo/redo, text
+  notes, and **trade-from-chart** — the position tool executes a
+  risk-sized paper trade at its drawn entry/SL/TP (warning first if the
+  market has moved since it was drawn).
+- **RSI pane** and per-indicator toggles.
+- **MTF Bias Board** (`app/bias.tsx`, `src/engine/bias.ts`): EMA20/50 +
+  RSI trend read across 15m/1H/4H/1D per watchlist symbol.
+
 ## Known alpha limits
 
-- Chart renderer is SVG in this alpha; the Skia renderer is the Phase-2
-  performance pass (same props/tokens).
-- Range-breakout strategy, price alerts and the MTF bias board are
-  spec'd (SPEC.md) but not built yet.
+- The old SVG renderer (`src/chart/CandleChart.tsx`) is retained but no
+  longer used; the Skia renderer is the live chart.
+- Range-breakout strategy and price alerts are spec'd (SPEC.md) but not
+  built yet.
 - FX session/DST handling is approximate and labelled as such in-app.
 - The old v1 files still sit at the repo root on this branch from the
   2021 app; they are not part of the v2 build and will be removed when
