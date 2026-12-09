@@ -58,6 +58,8 @@ interface AppState {
   positions: Position[];
   journal: JournalEntry[];
   drawings: Drawing[];
+  drawingsPast: Drawing[][];
+  drawingsFuture: Drawing[][];
   pendingShots: Record<string, string>; // positionId -> screenshot uri taken at entry
   settings: Settings;
 
@@ -70,6 +72,8 @@ interface AppState {
   updateSettings: (patch: Partial<Settings>) => void;
   addDrawing: (d: Drawing) => void;
   clearDrawings: (symbol: SymbolId) => void;
+  undoDrawing: () => void;
+  redoDrawing: () => void;
   setPendingShot: (positionId: string, uri: string) => void;
 
   openTrade: (args: {
@@ -133,6 +137,8 @@ export const useStore = create<AppState>()(
       positions: [],
       journal: [],
       drawings: [],
+      drawingsPast: [],
+      drawingsFuture: [],
       pendingShots: {},
       settings: {
         dailyLossLimitPct: 2,
@@ -155,9 +161,42 @@ export const useStore = create<AppState>()(
             : [...st.watchlist, s],
         })),
       updateSettings: (patch) => set((st) => ({ settings: { ...st.settings, ...patch } })),
-      addDrawing: (d) => set((st) => ({ drawings: [...st.drawings, d] })),
+      addDrawing: (d) =>
+        set((st) => ({
+          drawings: [...st.drawings, d],
+          drawingsPast: [...st.drawingsPast.slice(-49), st.drawings],
+          drawingsFuture: [],
+        })),
       clearDrawings: (symbol) =>
-        set((st) => ({ drawings: st.drawings.filter((d) => d.symbol !== symbol) })),
+        set((st) => {
+          const next = st.drawings.filter((d) => d.symbol !== symbol);
+          if (next.length === st.drawings.length) return st; // no-op: no phantom undo step
+          return {
+            drawings: next,
+            drawingsPast: [...st.drawingsPast.slice(-49), st.drawings],
+            drawingsFuture: [],
+          };
+        }),
+      undoDrawing: () =>
+        set((st) => {
+          const prev = st.drawingsPast[st.drawingsPast.length - 1];
+          if (!prev) return st;
+          return {
+            drawings: prev,
+            drawingsPast: st.drawingsPast.slice(0, -1),
+            drawingsFuture: [st.drawings, ...st.drawingsFuture],
+          };
+        }),
+      redoDrawing: () =>
+        set((st) => {
+          const next = st.drawingsFuture[0];
+          if (!next) return st;
+          return {
+            drawings: next,
+            drawingsPast: [...st.drawingsPast, st.drawings],
+            drawingsFuture: st.drawingsFuture.slice(1),
+          };
+        }),
       setPendingShot: (positionId, uri) =>
         set((st) => ({ pendingShots: { ...st.pendingShots, [positionId]: uri } })),
 
