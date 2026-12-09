@@ -25,6 +25,7 @@ export default function RootLayout() {
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ title: 'Settings' }} />
+        <Stack.Screen name="bias" options={{ title: 'MTF Bias Board' }} />
       </Stack>
     </QueryClientProvider>
   );

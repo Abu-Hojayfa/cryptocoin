@@ -55,6 +55,9 @@ export default function MarketsScreen() {
     <Screen>
       <Title>Markets</Title>
       <Sub>Crypto, FX, metals, NASDAQ stocks and indices — one paper account. Prices are live where a provider is configured; nothing here is simulated.</Sub>
+      <View style={{ flexDirection: 'row', marginBottom: 10 }}>
+        <Chip label="🧭 MTF Bias Board" active={false} theme={t} onPress={() => router.push('/bias')} />
+      </View>
 
       <TextInput
         value={query} onChangeText={setQuery} placeholder="Search symbols…"

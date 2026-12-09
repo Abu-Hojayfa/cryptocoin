@@ -4,11 +4,17 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Dimensions, Pressable, Text, TextInput, View } from 'react-native';
 import ViewShot from 'react-native-view-shot';
 
-import { CandleChart } from '../../src/chart/CandleChart';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { runOnJS } from 'react-native-reanimated';
+import Svg, { Line as SvgLine, Polyline } from 'react-native-svg';
+
+import { SkiaChart, type CrosshairInfo } from '../../src/chart/SkiaChart';
+import { snapPoints } from '../../src/chart/snap';
 import { getSymbol, listSymbols } from '../../src/core/symbols';
 import type { Timeframe } from '../../src/core/types';
 import { useProviders } from '../../src/data/useProviders';
 import { checkDailyLossLockout, sizeByRisk, unrealisedPnlNet } from '../../src/engine/paper';
+import { rsi as rsiSeries } from '../../src/indicators/indicators';
 import { DEFAULT_COSTS, useStore, useTheme, type Drawing } from '../../src/store/useStore';
 import { ActionButton, Card, Chip, fmtMoney, fmtPrice, fmtSigned, inputStyle, Label, Screen, Sub, Title } from '../../src/ui/common';
 
@@ -30,6 +36,10 @@ export default function ChartScreen() {
   const drawings = useStore((s) => s.drawings);
   const addDrawing = useStore((s) => s.addDrawing);
   const clearDrawings = useStore((s) => s.clearDrawings);
+  const undoDrawing = useStore((s) => s.undoDrawing);
+  const redoDrawing = useStore((s) => s.redoDrawing);
+  const canUndo = useStore((s) => s.drawingsPast.length > 0);
+  const canRedo = useStore((s) => s.drawingsFuture.length > 0);
   const openTrade = useStore((s) => s.openTrade);
   const closeTrade = useStore((s) => s.closeTrade);
   const applyBar = useStore((s) => s.applyBar);
@@ -38,6 +48,15 @@ export default function ChartScreen() {
 
   const info = getSymbol(symbolId);
   const [showEma, setShowEma] = useState(true);
+  const [showBollinger, setShowBollinger] = useState(false);
+  const [showVwap, setShowVwap] = useState(false);
+  const [showRsi, setShowRsi] = useState(true);
+  const [visibleCount, setVisibleCount] = useState(60);
+  const [endOffset, setEndOffset] = useState(0);
+  const [crossMode, setCrossMode] = useState(false);
+  const [crosshair, setCrosshair] = useState<CrosshairInfo | null>(null);
+  const [magnet, setMagnet] = useState(true);
+  const [noteText, setNoteText] = useState('');
   const [side, setSide] = useState<'long' | 'short'>('long');
   const [riskPct, setRiskPct] = useState(1);
   const [slText, setSlText] = useState('');
@@ -57,6 +76,38 @@ export default function ChartScreen() {
   });
   const bars = barsQuery.data ?? [];
   const lastBar = bars[bars.length - 1];
+
+  // Viewport: a window of `visibleCount` bars ending `endOffset` bars
+  // before the latest. Drag scrolls history; in crosshair mode the same
+  // drag moves the crosshair instead.
+  const endIndex = Math.max(0, bars.length - 1 - endOffset);
+  const startIndex = Math.max(0, endIndex - visibleCount + 1);
+  const stepX = WIDTH / Math.max(1, endIndex - startIndex + 1);
+  const viewRef = useRef({ startIndex: 0, endIndex: 0, stepX: 10, crossMode: false, maxOffset: 0 });
+  viewRef.current = { startIndex, endIndex, stepX, crossMode, maxOffset: Math.max(0, bars.length - visibleCount) };
+  const panStartOffset = useRef(0);
+
+  useEffect(() => { setEndOffset(0); setCrosshair(null); }, [symbolId, timeframe]);
+
+  function setCrossFromX(x: number) {
+    const v = viewRef.current;
+    // Clamp to the VISIBLE window so the readout always matches the drawn
+    // crosshair (checker catch: the right edge used to land one bar past).
+    const idx = Math.min(v.endIndex, Math.max(v.startIndex, v.startIndex + Math.floor(x / v.stepX)));
+    const bar = bars[idx];
+    if (bar) setCrosshair({ index: idx, bar });
+  }
+  const panGesture = Gesture.Pan()
+    .activeOffsetX([-10, 10])
+    .onBegin(() => { panStartOffset.current = endOffset; })
+    .onUpdate((e) => {
+      if (viewRef.current.crossMode) { runOnJS(setCrossFromX)(e.x); return; }
+      const shift = Math.round(e.translationX / viewRef.current.stepX);
+      runOnJS(setEndOffset)(Math.min(viewRef.current.maxOffset, Math.max(0, panStartOffset.current + shift)));
+    });
+  // endOffset is read at gesture begin; the gesture object is stable enough.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const visibleBars = bars.slice(startIndex, endIndex + 1);
 
   // Resolve SL/TP bar-by-bar (engine: stop-first inside a bar).
   // Only CLOSED bars are resolved — the final, still-forming bar is left
@@ -128,21 +179,80 @@ export default function ChartScreen() {
   }
 
   function addTrend() {
-    if (bars.length < 10) return;
-    const a = bars[Math.floor(bars.length * 0.15)]!;
-    const b = bars[Math.floor(bars.length * 0.85)]!;
-    addDrawing({ id: `d-${Date.now()}`, symbol: symbolId, type: 'trend', points: [{ t: a.t, price: a.l }, { t: b.t, price: b.h }], color: t.accent, createdAt: Date.now() });
+    if (visibleBars.length < 6) return;
+    const a = visibleBars[Math.floor(visibleBars.length * 0.15)]!;
+    const b = visibleBars[Math.floor(visibleBars.length * 0.85)]!;
+    const points = snapPoints(bars, [{ t: a.t, price: a.l }, { t: b.t, price: b.h }], magnet);
+    addDrawing({ id: `d-${Date.now()}`, symbol: symbolId, type: 'trend', points, color: t.accent, createdAt: Date.now() });
   }
   function addZone() {
-    if (bars.length < 10) return;
-    const recent = bars.slice(-30);
-    const hi = Math.max(...recent.map((b) => b.h));
-    const a = recent[0]!, b = recent[recent.length - 1]!;
-    addDrawing({ id: `d-${Date.now()}`, symbol: symbolId, type: 'rect', points: [{ t: a.t, price: hi }, { t: b.t, price: hi * 0.995 }], color: t.accent, createdAt: Date.now() });
+    if (visibleBars.length < 6) return;
+    const hi = Math.max(...visibleBars.map((b) => b.h));
+    const a = visibleBars[0]!, b = visibleBars[visibleBars.length - 1]!;
+    const points = snapPoints(bars, [{ t: a.t, price: hi }, { t: b.t, price: hi * 0.995 }], magnet);
+    addDrawing({ id: `d-${Date.now()}`, symbol: symbolId, type: 'rect', points, color: t.accent, createdAt: Date.now() });
   }
   function addHLine() {
     if (!lastBar) return;
     addDrawing({ id: `d-${Date.now()}`, symbol: symbolId, type: 'hline', points: [{ t: lastBar.t, price: lastBar.c }], color: t.warning, createdAt: Date.now() });
+  }
+  function addFib() {
+    if (visibleBars.length < 6) return;
+    const loBar = visibleBars.reduce((m, b) => (b.l < m.l ? b : m), visibleBars[0]!);
+    const hiBar = visibleBars.reduce((m, b) => (b.h > m.h ? b : m), visibleBars[0]!);
+    const points = snapPoints(bars, [{ t: loBar.t, price: loBar.l }, { t: hiBar.t, price: hiBar.h }], magnet);
+    addDrawing({ id: `d-${Date.now()}`, symbol: symbolId, type: 'fib', points, color: t.accent, createdAt: Date.now() });
+  }
+  function addPositionTool() {
+    if (!lastBar) return;
+    const entry = lastBar.c;
+    const stop = side === 'long' ? entry * 0.98 : entry * 1.02;
+    const tp = side === 'long' ? entry * 1.04 : entry * 0.96;
+    addDrawing({
+      id: `d-${Date.now()}`, symbol: symbolId, type: 'position',
+      points: [{ t: lastBar.t, price: entry }, { t: lastBar.t, price: stop }, { t: lastBar.t, price: tp }],
+      color: t.accent, createdAt: Date.now(),
+    });
+    setNote('Position tool placed at the last close with a 2% stop / 4% target (1:2 R). Execute it below, or Undo and use the ticket for custom levels.');
+  }
+  function addTextNote() {
+    if (!lastBar || !noteText.trim()) return;
+    addDrawing({ id: `d-${Date.now()}`, symbol: symbolId, type: 'text', points: [{ t: lastBar.t, price: lastBar.c }], color: t.warning, text: noteText.trim(), createdAt: Date.now() });
+    setNoteText('');
+  }
+
+  const latestPositionTool = useMemo(() => {
+    const d = [...myDrawings].reverse().find((x) => x.type === 'position' && x.points.length >= 3);
+    if (!d) return null;
+    const entry = d.points[0]!.price, stop = d.points[1]!.price, tp = d.points[2]!.price;
+    // Validate BOTH levels: a valid long has stop below and target above
+    // entry (short mirrored). Anything else is malformed — don't offer it.
+    if (tp > entry && stop < entry) return { entry, stop, tp, side: 'long' as const };
+    if (tp < entry && stop > entry) return { entry, stop, tp, side: 'short' as const };
+    return null;
+  }, [myDrawings]);
+
+  function executePositionTool() {
+    if (!info || !latestPositionTool) return;
+    if (lock.locked) { Alert.alert('Daily loss lockout', 'New trades are locked until tomorrow — closing stays open.'); return; }
+    const { entry, stop, tp, side: toolSide } = latestPositionTool;
+    const sz = sizeByRisk(account.cash, riskPct, entry, stop, 1);
+    if (sz <= 0) { Alert.alert('Cannot size', 'The position tool levels do not produce a valid size.'); return; }
+    const doExecute = () => {
+      const pos = openTrade({ symbol: symbolId, assetClass: info.assetClass, side: toolSide, size: sz, price: entry, stopLoss: stop, takeProfit: tp, timeframe });
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setNote(`Position tool executed: ${toolSide} ${pos.size.toFixed(4)} ${info.display} @ ${fmtPrice(entry, info.precision)} · SL ${fmtPrice(stop, info.precision)} · TP ${fmtPrice(tp, info.precision)}`);
+    };
+    // The tool executes at its DRAWN entry — warn if the market has moved.
+    if (lastBar && Math.abs(entry - lastBar.c) / lastBar.c > 0.005) {
+      Alert.alert(
+        'Price has moved',
+        `This tool was drawn at ${fmtPrice(entry, info.precision)} but ${info.display} now trades at ${fmtPrice(lastBar.c, info.precision)}. Execute at the drawn entry anyway?`,
+        [{ text: 'Cancel', style: 'cancel' }, { text: 'Execute at drawn entry', onPress: doExecute }],
+      );
+      return;
+    }
+    doExecute();
   }
 
   if (!info) return <Screen><Title>Chart</Title><Sub>Select a symbol from Markets first.</Sub></Screen>;
@@ -171,28 +281,78 @@ export default function ChartScreen() {
         <>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
             {TFS.map((tf) => <Chip key={tf} label={tf.toUpperCase()} active={tf === timeframe} theme={t} onPress={() => setTimeframe(tf)} />)}
-            <Chip label={showEma ? 'EMA on' : 'EMA off'} active={showEma} theme={t} onPress={() => setShowEma(!showEma)} />
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            <Chip label="EMA" active={showEma} theme={t} onPress={() => setShowEma(!showEma)} />
+            <Chip label="Bollinger" active={showBollinger} theme={t} onPress={() => setShowBollinger(!showBollinger)} />
+            <Chip label="VWAP" active={showVwap} theme={t} onPress={() => setShowVwap(!showVwap)} />
+            <Chip label="RSI pane" active={showRsi} theme={t} onPress={() => setShowRsi(!showRsi)} />
+            <Chip label={crossMode ? '✛ Crosshair' : '↔ Scroll'} active={crossMode} theme={t} onPress={() => { setCrossMode(!crossMode); setCrosshair(null); }} />
+            <Chip label="− Zoom" active={false} theme={t} onPress={() => { const n = Math.min(120, visibleCount + 20); setVisibleCount(n); setEndOffset((o) => Math.min(o, Math.max(0, bars.length - n))); }} />
+            <Chip label="+ Zoom" active={false} theme={t} onPress={() => setVisibleCount(Math.max(20, visibleCount - 20))} />
+            {endOffset > 0 && <Chip label="⏩ Live" active={false} theme={t} onPress={() => setEndOffset(0)} />}
           </View>
 
           <ViewShot ref={shotRef} options={{ format: 'png', quality: 0.92 }}>
             <View style={{ backgroundColor: t.chartBg, borderRadius: 12, borderWidth: 1, borderColor: t.border, paddingVertical: 6 }}>
-              <CandleChart
-                bars={bars} theme={t} candleUp={candleUp} candleDown={candleDown}
-                showBorders showWick colorBarsPrevClose={colorBarsPrevClose}
-                drawings={myDrawings} showEma={showEma} width={WIDTH} height={290}
-              />
+              <GestureDetector gesture={panGesture}>
+                <View>
+                  <SkiaChart
+                    bars={bars} theme={t} candleUp={candleUp} candleDown={candleDown}
+                    showBorders showWick colorBarsPrevClose={colorBarsPrevClose}
+                    drawings={myDrawings}
+                    indicators={{ ema: showEma, bollinger: showBollinger, vwap: showVwap }}
+                    width={WIDTH} height={300}
+                    startIndex={startIndex} endIndex={endIndex}
+                    crosshairIndex={crosshair?.index ?? null}
+                    onCrosshairData={setCrosshair}
+                  />
+                </View>
+              </GestureDetector>
+              {visibleBars.length > 0 && (
+                <View pointerEvents="none" style={{ position: 'absolute', right: 6, top: 10, alignItems: 'flex-end' }}>
+                  <Text style={{ color: t.textFaint, fontSize: 10 }}>{fmtPrice(Math.max(...visibleBars.map((b) => b.h)), info.precision)}</Text>
+                  <Text style={{ color: t.textFaint, fontSize: 10, marginTop: 118 }}>{fmtPrice((Math.max(...visibleBars.map((b) => b.h)) + Math.min(...visibleBars.map((b) => b.l))) / 2, info.precision)}</Text>
+                  <Text style={{ color: t.textFaint, fontSize: 10, marginTop: 118 }}>{fmtPrice(Math.min(...visibleBars.map((b) => b.l)), info.precision)}</Text>
+                </View>
+              )}
             </View>
           </ViewShot>
+
+          {crosshair && (
+            <Text style={{ color: t.textSecondary, fontSize: 12, marginTop: 6 }}>
+              {new Date(crosshair.bar.t).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} · O {fmtPrice(crosshair.bar.o, info.precision)} H {fmtPrice(crosshair.bar.h, info.precision)} L {fmtPrice(crosshair.bar.l, info.precision)} C {fmtPrice(crosshair.bar.c, info.precision)} · <Text style={{ color: crosshair.bar.c >= crosshair.bar.o ? t.up : t.down }}>{(((crosshair.bar.c - crosshair.bar.o) / crosshair.bar.o) * 100).toFixed(2)}%</Text>
+            </Text>
+          )}
+
+          {showRsi && bars.length > 15 && <RsiPane bars={bars} startIndex={startIndex} endIndex={endIndex} theme={t} width={WIDTH} />}
 
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 10 }}>
             <Chip label="↗ Trendline" active={false} theme={t} onPress={addTrend} />
             <Chip label="▭ Zone" active={false} theme={t} onPress={addZone} />
             <Chip label="— H-Line" active={false} theme={t} onPress={addHLine} />
-            <Chip label="🗑 Clear drawings" active={false} theme={t} onPress={() => clearDrawings(symbolId)} />
-            <Chip label="📸 Capture chart" active={false} theme={t} onPress={async () => { const uri = await captureChart(); setNote(uri ? 'Chart captured — it will attach to your next closed trade on this symbol from the ticket below.' : 'Capture failed on this device.'); if (uri && myPositions[0]) useStore.getState().setPendingShot(myPositions[0].id, uri); }} />
+            <Chip label="⌁ Fib" active={false} theme={t} onPress={addFib} />
+            <Chip label="🎯 Position tool" active={false} theme={t} onPress={addPositionTool} />
+            <Chip label={magnet ? '🧲 Magnet on' : 'Magnet off'} active={magnet} theme={t} onPress={() => setMagnet(!magnet)} />
+            <Chip label="↩ Undo" active={false} theme={t} onPress={() => canUndo && undoDrawing()} />
+            <Chip label="↪ Redo" active={false} theme={t} onPress={() => canRedo && redoDrawing()} />
+            <Chip label="🗑 Clear" active={false} theme={t} onPress={() => clearDrawings(symbolId)} />
+            <Chip label="📸 Capture" active={false} theme={t} onPress={async () => { const uri = await captureChart(); setNote(uri ? 'Chart captured — it will attach to your next closed trade on this symbol.' : 'Capture failed on this device.'); if (uri && myPositions[0]) useStore.getState().setPendingShot(myPositions[0].id, uri); }} />
           </View>
+          {latestPositionTool && (
+            <ActionButton label={`Execute position tool — ${latestPositionTool.side.toUpperCase()} @ ${fmtPrice(latestPositionTool.entry, info.precision)} · SL ${fmtPrice(latestPositionTool.stop, info.precision)} · TP ${fmtPrice(latestPositionTool.tp, info.precision)}`} color={t.accent} onPress={executePositionTool} />
+          )}
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+            <TextInput value={noteText} onChangeText={setNoteText} placeholder="Chart note…" placeholderTextColor={t.textFaint} style={[inputStyle(t), { flex: 1 }]} />
+            <Pressable onPress={addTextNote} style={{ backgroundColor: t.raised, borderRadius: 10, paddingHorizontal: 14, justifyContent: 'center' }}>
+              <Text style={{ color: t.text, fontWeight: '700', fontSize: 13 }}>Add note</Text>
+            </Pressable>
+          </View>
+          {myDrawings.filter((d) => d.type === 'text').map((d) => (
+            <Text key={d.id} style={{ color: t.textSecondary, fontSize: 12, marginTop: 4 }}>📌 {new Date(d.points[0]?.t ?? d.createdAt).toLocaleDateString('en-GB')} @ {fmtPrice(d.points[0]?.price ?? 0, info.precision)} — {d.text ?? ''}</Text>
+          ))}
           <Text style={{ color: t.textFaint, fontSize: 11.5, marginBottom: 8 }}>
-            Drawings are anchored to time + price: switch timeframe and they stay in place. ({myDrawings.length} on this symbol)
+            Drag to scroll history (or switch to Crosshair and drag). Drawings anchor to time + price and survive timeframe switches{magnet ? '; magnet snaps anchors to candle O/H/L/C' : ''}. ({myDrawings.length} on this symbol)
           </Text>
         </>
       )}
@@ -237,5 +397,32 @@ export default function ChartScreen() {
         </Card>
       )}
     </Screen>
+  );
+}
+
+/** RSI(14) strip for the visible window — 0–100 scale, 30/70 guides. */
+function RsiPane({ bars, startIndex, endIndex, theme, width }: {
+  bars: import('../../src/core/types').Bar[];
+  startIndex: number; endIndex: number;
+  theme: ReturnType<typeof useTheme>; width: number;
+}) {
+  const values = rsiSeries(bars, 14);
+  const slice = values.slice(startIndex, endIndex + 1);
+  const h = 54;
+  const step = width / Math.max(1, slice.length);
+  const pts = slice
+    .map((v, i) => (v === null ? null : `${(i * step + step / 2).toFixed(1)},${(h - (v / 100) * h).toFixed(1)}`))
+    .filter((p): p is string => p !== null)
+    .join(' ');
+  const last = [...slice].reverse().find((v) => v !== null) ?? null;
+  return (
+    <View style={{ marginTop: 8, backgroundColor: theme.chartBg, borderRadius: 12, borderWidth: 1, borderColor: theme.border, paddingVertical: 4 }}>
+      <Text style={{ color: theme.textFaint, fontSize: 10.5, marginLeft: 8 }}>RSI(14){last !== null ? ` · ${last.toFixed(1)}` : ''}</Text>
+      <Svg width={width} height={h}>
+        <SvgLine x1={0} x2={width} y1={h - 0.7 * h} y2={h - 0.7 * h} stroke={theme.border} strokeDasharray="4 4" />
+        <SvgLine x1={0} x2={width} y1={h - 0.3 * h} y2={h - 0.3 * h} stroke={theme.border} strokeDasharray="4 4" />
+        {pts && <Polyline points={pts} fill="none" stroke={theme.accent} strokeWidth={1.4} />}
+      </Svg>
+    </View>
   );
 }
