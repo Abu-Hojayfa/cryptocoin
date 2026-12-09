@@ -15,6 +15,7 @@ import type { Timeframe } from '../../src/core/types';
 import { useProviders } from '../../src/data/useProviders';
 import { checkDailyLossLockout, sizeByRisk, unrealisedPnlNet } from '../../src/engine/paper';
 import { rsi as rsiSeries } from '../../src/indicators/indicators';
+import { ensureNotificationPermission, fireLocalNotification } from '../../src/ui/notify';
 import { DEFAULT_COSTS, useStore, useTheme, type Drawing } from '../../src/store/useStore';
 import { ActionButton, Card, Chip, fmtMoney, fmtPrice, fmtSigned, inputStyle, Label, Screen, Sub, Title } from '../../src/ui/common';
 
@@ -43,6 +44,12 @@ export default function ChartScreen() {
   const openTrade = useStore((s) => s.openTrade);
   const closeTrade = useStore((s) => s.closeTrade);
   const applyBar = useStore((s) => s.applyBar);
+  const alerts = useStore((s) => s.alerts);
+  const addAlert = useStore((s) => s.addAlert);
+  const removeAlert = useStore((s) => s.removeAlert);
+  const checkAlerts = useStore((s) => s.checkAlerts);
+  const [alertPriceText, setAlertPriceText] = useState('');
+  const [alertCond, setAlertCond] = useState<'above' | 'below'>('above');
   const candleOverride = useStore((s) => s.candleOverride);
   const colorBarsPrevClose = useStore((s) => s.colorBarsPrevClose);
 
@@ -133,6 +140,29 @@ export default function ChartScreen() {
     // TF_MS is a constant lookup; deps are the real inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bars, symbolId, timeframe, applyBar]);
+
+  // Price-alert watcher for the charted symbol (Markets watches the rest
+  // of the crypto list). One-shot alerts: checkAlerts marks them triggered.
+  // Keyed by symbol+timeframe+bar+close: re-checks when the forming bar's
+  // close moves between polls (an intra-bar crossing is caught at the
+  // poll where it happened, not the next bar) and never skips a check
+  // after switching symbol/timeframe (checker catch).
+  const lastAlertCheck = useRef('');
+  useEffect(() => {
+    if (!lastBar) return;
+    const key = `${symbolId}|${timeframe}|${lastBar.t}|${lastBar.c}`;
+    if (key === lastAlertCheck.current) return;
+    lastAlertCheck.current = key;
+    const hits = checkAlerts(symbolId, lastBar.c);
+    for (const a of hits) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      void fireLocalNotification(
+        `Price alert — ${info?.display ?? symbolId}`,
+        `${info?.display ?? ''} crossed ${a.condition} ${a.price} (now ${lastBar.c}).`,
+      );
+      setNote(`🔔 Alert triggered: ${info?.display} ${a.condition} ${a.price}`);
+    }
+  }, [lastBar, symbolId, checkAlerts, info]);
 
   const candleUp = { ...t.candleUp, ...(candleOverride?.up ?? {}) };
   const candleDown = { ...t.candleDown, ...(candleOverride?.down ?? {}) };
@@ -377,6 +407,39 @@ export default function ChartScreen() {
         </Text>
         <ActionButton label={`Open ${side} (paper)`} color={t.accent} onPress={onOpen} disabled={!lastBar || lock.locked} />
         {!!note && <Text style={{ color: t.text, fontSize: 12.5, marginTop: 10 }}>{note}</Text>}
+      </Card>
+
+      <Card>
+        <Label>PRICE ALERTS — {info.display}</Label>
+        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+          <TextInput value={alertPriceText} onChangeText={setAlertPriceText} placeholder={lastBar ? `Price (now ${fmtPrice(lastBar.c, info.precision)})` : 'Price'} placeholderTextColor={t.textFaint} keyboardType="numeric" style={[inputStyle(t), { flex: 1 }]} />
+          <Chip label="▲ Above" active={alertCond === 'above'} theme={t} onPress={() => setAlertCond('above')} />
+          <Chip label="▼ Below" active={alertCond === 'below'} theme={t} onPress={() => setAlertCond('below')} />
+        </View>
+        <ActionButton
+          label="Add alert"
+          color={t.accent}
+          onPress={async () => {
+            const p = parseFloat(alertPriceText);
+            if (Number.isNaN(p) || p <= 0) { Alert.alert('Enter a price', 'Type the price level to watch.'); return; }
+            await ensureNotificationPermission();
+            addAlert({ symbol: symbolId, condition: alertCond, price: p });
+            setAlertPriceText('');
+            setNote(`Alert set: ${info.display} ${alertCond} ${fmtPrice(p, info.precision)} — checked against live bars while the app is open.`);
+          }}
+        />
+        {alerts.filter((a) => a.symbol === symbolId).length === 0 ? (
+          <Text style={{ color: t.textFaint, fontSize: 12, marginTop: 8 }}>No alerts on this symbol. Alerts are one-shot and are checked while the app is open (live chart + Markets quotes).</Text>
+        ) : alerts.filter((a) => a.symbol === symbolId).map((a) => (
+          <View key={a.id} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+            <Text style={{ color: a.triggeredAt ? t.textFaint : t.text, fontSize: 13 }}>
+              {a.condition === 'above' ? '▲' : '▼'} {fmtPrice(a.price, info.precision)}{a.triggeredAt ? ` · triggered ${new Date(a.triggeredAt).toLocaleTimeString('en-GB')}` : ' · watching'}
+            </Text>
+            <Pressable onPress={() => removeAlert(a.id)} style={{ backgroundColor: t.raised, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 }}>
+              <Text style={{ color: t.text, fontSize: 12, fontWeight: '700' }}>Delete</Text>
+            </Pressable>
+          </View>
+        ))}
       </Card>
 
       {myPositions.length > 0 && (

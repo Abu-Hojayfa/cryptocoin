@@ -86,8 +86,13 @@ npx expo export --platform android   # bundle check
 
 - The old SVG renderer (`src/chart/CandleChart.tsx`) is retained but no
   longer used; the Skia renderer is the live chart.
-- Range-breakout strategy and price alerts are spec'd (SPEC.md) but not
-  built yet.
+- Phase 3 completed the strategy set (MA crossover, RSI mean-reversion,
+  Donchian range-breakout 20/10) and added **Replay mode** (bar-by-bar
+  practice on hidden-future history, scored vs buy & hold) and **price
+  alerts** (one-shot, persisted, checked against live bars/quotes while
+  the app is open — no server, so no background push when it is closed).
+- Walk-forward backtest validation is not built; treat single-run
+  backtest results accordingly.
 - FX session/DST handling is approximate and labelled as such in-app.
 - The old v1 files still sit at the repo root on this branch from the
   2021 app; they are not part of the v2 build and will be removed when

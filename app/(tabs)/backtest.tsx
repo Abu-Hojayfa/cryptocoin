@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { getSymbol, listSymbols } from '../../src/core/symbols';
 import type { Timeframe } from '../../src/core/types';
 import { useProviders } from '../../src/data/useProviders';
-import { maCrossoverStrategy, rsiMeanReversionStrategy, runBacktest, type BacktestResult } from '../../src/engine/backtest';
+import { maCrossoverStrategy, rangeBreakoutStrategy, rsiMeanReversionStrategy, runBacktest, type BacktestResult } from '../../src/engine/backtest';
 import { DEFAULT_COSTS, useStore, useTheme } from '../../src/store/useStore';
 import { ActionButton, Card, Chip, fmtMoney, fmtPrice, fmtSigned, Label, Screen, Sub, Title } from '../../src/ui/common';
 
@@ -17,7 +18,8 @@ export default function BacktestScreen() {
   const settings = useStore((s) => s.settings);
   const [symbolId, setSymbolId] = useState('BTC');
   const [tf, setTf] = useState<Timeframe>('1d');
-  const [strategy, setStrategy] = useState<'ma' | 'rsi'>('ma');
+  const [strategy, setStrategy] = useState<'ma' | 'rsi' | 'breakout'>('ma');
+  const router = useRouter();
   const [result, setResult] = useState<BacktestResult | null>(null);
   const [ranAt, setRanAt] = useState('');
   const info = getSymbol(symbolId);
@@ -35,7 +37,9 @@ export default function BacktestScreen() {
     // strategy — constant tightness across the run, no lookahead.
     const strat = strategy === 'ma'
       ? maCrossoverStrategy({ fastPeriod: 10, slowPeriod: 30, stopPct: 4, takeProfitPct: 8 })
-      : rsiMeanReversionStrategy({ stopPct: 4, takeProfitPct: 8 });
+      : strategy === 'breakout'
+        ? rangeBreakoutStrategy({ lookback: 20, exitLookback: 10, stopPct: 4, takeProfitPct: 8 })
+        : rsiMeanReversionStrategy({ stopPct: 4, takeProfitPct: 8 });
     const res = runBacktest(bars, strat, {
       symbol: symbolId, assetClass: info.assetClass, startingBalance: 10_000,
       riskPct: 1, costModel: DEFAULT_COSTS[info.assetClass], defaultSize: 1,
@@ -59,6 +63,8 @@ export default function BacktestScreen() {
         {TFS.map((x) => <Chip key={x} label={x.toUpperCase()} active={x === tf} theme={t} onPress={() => { setTf(x); setResult(null); }} />)}
         <Chip label="MA crossover 10/30" active={strategy === 'ma'} theme={t} onPress={() => setStrategy('ma')} />
         <Chip label="RSI mean-reversion" active={strategy === 'rsi'} theme={t} onPress={() => setStrategy('rsi')} />
+        <Chip label="Range breakout 20/10" active={strategy === 'breakout'} theme={t} onPress={() => setStrategy('breakout')} />
+        <Chip label="▶ Replay mode" active={false} theme={t} onPress={() => router.push('/replay')} />
       </View>
 
       <Card>
