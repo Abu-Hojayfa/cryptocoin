@@ -1,0 +1,1 @@
+{"compilerOptions":{"noUncheckedIndexedAccess":true,"paths":{"@/*":["./src/*"]},"strict":true},"exclude":["node_modules","**/*.test.ts"],"extends":"expo/tsconfig.base","include":["**/*.ts","**/*.tsx",".expo/types/**/*.ts","expo-env.d.ts"]}

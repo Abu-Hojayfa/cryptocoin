@@ -1,0 +1,1 @@
+{"compilerOptions":{"esModuleInterop":true,"jsx":"react-native","module":"commonjs","noUncheckedIndexedAccess":true,"strict":true,"target":"ES2022","types":["jest","node"]},"include":["src/**/*.ts"]}

@@ -1,33 +1,43 @@
 {
   "expo": {
-    "name": "cryptocoin",
-    "slug": "cryptocoin",
-    "version": "1.0.0",
-    "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
-    "splash": {
-      "image": "./assets/images/splash.png",
-      "resizeMode": "cover",
-      "backgroundColor": "#6E53F7"
-    },
-    "updates": {
-      "fallbackToCacheTimeout": 0
-    },
-    "assetBundlePatterns": [
-      "**/*"
-    ],
-    "ios": {
-      "supportsTablet": true
-    },
     "android": {
+      "package": "com.hojayfa.marketlab",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#FFFFFF"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#171221"
       }
     },
-    "web": {
-      "favicon": "./assets/images/favicon.png"
+    "experiments": {
+      "typedRoutes": true
     },
-    "description": ""
+    "extra": {
+      "note": "MarketLab \u2014 multi-asset paper-trading terminal. Paper trading only; no real funds, no broker execution, not financial advice."
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.hojayfa.marketlab"
+    },
+    "name": "MarketLab",
+    "newArchEnabled": true,
+    "orientation": "portrait",
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-notifications"
+    ],
+    "scheme": "marketlab",
+    "slug": "marketlab",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#171221"
+    },
+    "userInterfaceStyle": "automatic",
+    "version": "2.0.0",
+    "web": {
+      "bundler": "metro",
+      "output": "static"
+    },
+    "icon": "./assets/icon.png"
   }
 }
