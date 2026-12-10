@@ -1,1 +1,43 @@
-{"expo":{"android":{"adaptiveIcon":{"backgroundColor":"#171221"}},"experiments":{"typedRoutes":true},"extra":{"note":"Working title PaperDesk — final rebrand name is Abu's decision (SPEC.md §16). Paper trading only; no real funds."},"ios":{"supportsTablet":true},"name":"PaperDesk","newArchEnabled":true,"orientation":"portrait","plugins":["expo-router","expo-font","expo-notifications"],"scheme":"paperdesk","slug":"paperdesk","splash":{"backgroundColor":"#171221","resizeMode":"contain"},"userInterfaceStyle":"automatic","version":"2.0.0-alpha.1","web":{"bundler":"metro","output":"static"}}}
+{
+  "expo": {
+    "android": {
+      "package": "com.hojayfa.marketlab",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#171221"
+      }
+    },
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "note": "MarketLab \u2014 multi-asset paper-trading terminal. Paper trading only; no real funds, no broker execution, not financial advice."
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.hojayfa.marketlab"
+    },
+    "name": "MarketLab",
+    "newArchEnabled": true,
+    "orientation": "portrait",
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-notifications"
+    ],
+    "scheme": "marketlab",
+    "slug": "marketlab",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#171221"
+    },
+    "userInterfaceStyle": "automatic",
+    "version": "2.0.0",
+    "web": {
+      "bundler": "metro",
+      "output": "static"
+    },
+    "icon": "./assets/icon.png"
+  }
+}

@@ -1,8 +1,8 @@
-# PaperDesk (CryptoCoin v2) — multi-asset paper-trading terminal
+# MarketLab — multi-asset paper-trading terminal
 
-> **Alpha, in active development on the `v2` branch.** Working title
-> "PaperDesk" — the final name is pending. **Paper trading only: no real
-> funds, no broker execution, not financial advice.**
+> **MarketLab** (formerly CryptoCoin, 2021 → rebuilt 2026). **Paper
+> trading only: no real funds, no broker execution, not financial
+> advice.**
 >
 > This is the rebuild of the 2021 CryptoCoin app (see `main` branch /
 > tag history). The full specification is in [SPEC.md](SPEC.md) at the
@@ -82,7 +82,7 @@ npx expo export --platform android   # bundle check
 - **MTF Bias Board** (`app/bias.tsx`, `src/engine/bias.ts`): EMA20/50 +
   RSI trend read across 15m/1H/4H/1D per watchlist symbol.
 
-## Known alpha limits
+## Known limits
 
 - The old SVG renderer (`src/chart/CandleChart.tsx`) is retained but no
   longer used; the Skia renderer is the live chart.
